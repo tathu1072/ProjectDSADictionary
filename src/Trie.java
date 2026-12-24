@@ -1,113 +1,187 @@
 import java.util.ArrayList;
-import java.util.List;
+import java.util.Locale;
 
-// Cay tien to (Trie): chi luu cac tu (khong luu nghia), dung de goi y theo tien to.
-// QUY UOC NHOM: nut con la mang 128 phan tu (ma ASCII) de chiu duoc dau nhay, dau gach noi.
-// Tu co ky tu ngoai ASCII (ma >= 128) bi bo qua, khong dua vao Trie.
+/**
+ * Cây tiền tố (Trie): lưu các từ tiếng Anh (a..z) để gợi ý khi gõ dở (theo tiền tố).
+ * Mỗi nút có 26 con, ứng với 26 chữ cái a..z. Đi từ gốc theo từng chữ cái của từ.
+ * Ví dụ lưu "car" và "cat":  gốc -> c -> a -> r (đánh dấu hết từ)
+ *                                          \-> t (đánh dấu hết từ)
+ */
 public class Trie {
-
-    private static class TrieNode {
-        TrieNode[] children = new TrieNode[128];   // chi so = ma ASCII cua ky tu
-        boolean isEndOfWord;                       // true neu day la cuoi cua 1 tu
+    private static class Node {
+        Node[] child = new Node[26];  // child[0] = 'a', child[1] = 'b', ...
+        boolean isWord = false;       // true nếu đường đi từ gốc đến nút này tạo thành 1 từ
     }
 
-    private TrieNode root = new TrieNode();        // goc rong, khong ung voi chu cai nao
-    private int size = 0;                          // so tu dang luu
+    private static final int MAX_SUGGEST = 10;  // gợi ý tối đa bao nhiêu từ
+    private Node root = new Node();             // bỏ final để clear() có thể tạo gốc mới
+    private int size = 0;                       // số từ đang lưu
 
-    public int size() { return size; }
-
-    // Kiem tra moi ky tu cua s deu nam trong ASCII (ma < 128)
-    private boolean isValid(String s) {
+    /**
+     * Chuẩn hóa: bỏ khoảng trắng, đổi chữ thường theo Locale.ROOT.
+     * Trả về null nếu rỗng hoặc có ký tự không phải a..z (Trie này chỉ lưu chữ cái).
+     */
+    private static String clean(String s) {
+        if (s == null) return null;
+        s = s.trim().toLowerCase(Locale.ROOT);
+        if (s.isEmpty()) return null;
         for (int i = 0; i < s.length(); i++) {
-            if (s.charAt(i) >= 128) return false;
+            char c = s.charAt(i);
+            if (c < 'a' || c > 'z') return null;
         }
-        return true;
+        return s;
     }
 
-    // Them 1 tu; tu da co thi khong lam gi them
-    public void insert(String word) {
-        if (word == null || word.isEmpty() || !isValid(word)) return;   // kiem tra truoc de khong tao nut do dang
-        TrieNode cur = root;
-        for (int i = 0; i < word.length(); i++) {
-            char ch = word.charAt(i);
-            if (cur.children[ch] == null) {
-                cur.children[ch] = new TrieNode(); // thieu nut thi tao nut moi
-            }
-            cur = cur.children[ch];                // di xuong nut con
+    /**
+     * Đi theo chuỗi s từ gốc, trả về nút ở cuối đường đi (null nếu không có đường).
+     */
+    private Node find(String s) {
+        Node node = root;
+        for (int i = 0; i < s.length(); i++) {
+            node = node.child[s.charAt(i) - 'a'];
+            if (node == null) return null;
         }
-        if (!cur.isEndOfWord) {                    // chi tang size khi la tu moi
-            cur.isEndOfWord = true;                // danh dau het tu
+        return node;
+    }
+
+    /**
+     * Thêm 1 từ vào Trie.
+     */
+    public void insert(String word) {
+        String w = clean(word);
+        if (w == null) return;
+
+        Node node = root;
+        for (int i = 0; i < w.length(); i++) {
+            int c = w.charAt(i) - 'a';
+            if (node.child[c] == null) {
+                node.child[c] = new Node();  // chưa có đường thì tạo nút mới
+            }
+            node = node.child[c];
+        }
+        if (!node.isWord) {  // từ mới thì mới tăng size
+            node.isWord = true;
             size++;
         }
     }
-    // true neu tu ton tai day du trong Trie (khong chi la tien to)
+
+    /**
+     * Kiểm tra từ có trong Trie không (phải đúng cả từ, không phải chỉ tiền tố).
+     */
     public boolean search(String word) {
-        if (word == null || word.isEmpty()) return false;
-        TrieNode node = findNode(word);
-        return node != null && node.isEndOfWord;
+        String w = clean(word);
+        if (w == null) return false;
+        Node node = find(w);
+        return node != null && node.isWord;
     }
 
-    // Di tu goc theo prefix; tra ve nut cuoi cua prefix, khong co duong di thi tra ve null
-    private TrieNode findNode(String prefix) {
-        TrieNode cur = root;
-        for (int i = 0; i < prefix.length(); i++) {
-            char ch = prefix.charAt(i);
-            if (ch >= 128 || cur.children[ch] == null) return null;
-            cur = cur.children[ch];
-        }
-        return cur;
+    /**
+     * Kiểm tra có ít nhất 1 từ bắt đầu bằng prefix hay không.
+     */
+    public boolean startsWith(String prefix) {
+        String p = clean(prefix);
+        if (p == null) return false;
+        return find(p) != null;
     }
-    // Tra ve toi da 'limit' tu bat dau bang prefix, theo thu tu a-z
-    // Prefix khong co trong trie -> tra ve danh sach rong (khong tra null)
-    public List<String> suggest(String prefix, int limit) {
-        List<String> result = new ArrayList<>();
-        if (prefix == null || limit <= 0) return result;
-        TrieNode start = findNode(prefix);
-        if (start == null) return result;          // khong co tu nao bat dau bang prefix
-        collect(start, new StringBuilder(prefix), result, limit);
-        return result;
-    }
-    // Duyet cay con cua node (DFS), gom cac tu vao result cho den khi du limit
-    private void collect(TrieNode node, StringBuilder path, List<String> result, int limit) {
-        if (result.size() >= limit) return;        // du roi thi dung
-        if (node.isEndOfWord) {
-            result.add(path.toString());           // path hien tai la 1 tu hoan chinh
-        }
-        for (char ch = 0; ch < 128; ch++) {        // duyet theo ma ASCII nen ket qua tu sap a-z
-            TrieNode child = node.children[ch];
-            if (child != null) {
-                path.append(ch);                   // di xuong nhanh nay
-                collect(child, path, result, limit);
-                path.deleteCharAt(path.length() - 1);   // quay lui: bo chu vua them de thu nhanh ben canh
-            }
+
+    // Kết quả đệ quy xóa: deleted = có xóa được từ không, canRemove = có thể cắt nút này khỏi cha không
+    private static class DeleteResult {
+        final boolean deleted;
+        final boolean canRemove;
+
+        DeleteResult(boolean deleted, boolean canRemove) {
+            this.deleted = deleted;
+            this.canRemove = canRemove;
         }
     }
-    // Xoa 1 tu va cat cac nut thua; tra ve true neu xoa duoc, false neu tu khong ton tai
+
+    /**
+     * Xóa 1 từ chỉ trong 1 lượt duyệt. Trả về true nếu có từ và đã xóa.
+     */
     public boolean delete(String word) {
-        if (!search(word)) return false;
-        deleteRec(root, word, 0);
+        String w = clean(word);
+        if (w == null) return false;
+        DeleteResult res = delete(root, w, 0);
+        if (!res.deleted) return false;
         size--;
         return true;
     }
-    // Tra ve true neu node nay co the bi go khoi cha (khong con ai can den no)
-    private boolean deleteRec(TrieNode node, String word, int depth) {
-        if (depth == word.length()) {
-            node.isEndOfWord = false;              // bo co ket thuc tu
-            return hasNoChildren(node);            // khong con con nao thi go duoc
+
+    /**
+     * Xóa đệ quy 1 lượt: trả về DeleteResult (deleted cho biết có xóa được từ không;
+     * canRemove = true nếu nút node có thể bỏ đi vì không còn là từ và không còn con),
+     * để nút cha cắt nó ra. Nhờ vậy xóa "card" không làm mất "car", và không để nút thừa.
+     */
+    private DeleteResult delete(Node node, String w, int i) {
+        if (node == null) {
+            return new DeleteResult(false, false);  // không có đường đi -> từ không tồn tại
         }
-        char ch = word.charAt(depth);
-        TrieNode child = node.children[ch];
-        boolean canRemoveChild = deleteRec(child, word, depth + 1);
-        if (canRemoveChild) {
-            node.children[ch] = null;              // cat nhanh khong con dung
+        if (i == w.length()) {
+            if (!node.isWord) {
+                return new DeleteResult(false, !hasChild(node));  // chỉ là tiền tố, không phải từ
+            }
+            node.isWord = false;  // đến cuối từ: bỏ dấu "hết từ"
+            return new DeleteResult(true, !hasChild(node));
+        } else {
+            int c = w.charAt(i) - 'a';
+            DeleteResult childRes = delete(node.child[c], w, i + 1);
+            if (childRes.canRemove) {
+                node.child[c] = null;  // con không còn dùng nữa thì cắt đi
+            }
+            return new DeleteResult(childRes.deleted, !node.isWord && !hasChild(node));
         }
-        // node nay go duoc neu khong phai cuoi cua tu khac va khong con con nao
-        return !node.isEndOfWord && hasNoChildren(node);
     }
-    private boolean hasNoChildren(TrieNode node) {
-        for (int i = 0; i < 128; i++) {
-            if (node.children[i] != null) return false;
+
+    private boolean hasChild(Node node) {
+        for (Node c : node.child) {
+            if (c != null) return true;
         }
-        return true;
+        return false;
+    }
+
+    /**
+     * Xóa toàn bộ từ trong Trie.
+     */
+    public void clear() {
+        root = new Node();  // đặt lại gốc rỗng
+        size = 0;           // đặt lại số từ về 0
+    }
+
+    /**
+     * Gợi ý tối đa 10 từ bắt đầu bằng prefix, theo thứ tự bảng chữ cái.
+     */
+    public String[] suggest(String prefix) {
+        ArrayList<String> result = new ArrayList<>();
+        String p = clean(prefix);
+        if (p != null) {
+            Node node = find(p);  // đi đến nút cuối của tiền tố
+            if (node != null) {
+                collect(node, new StringBuilder(p), result);
+            }
+        }
+        return result.toArray(new String[0]);
+    }
+
+    /**
+     * Duyệt các nút bên dưới (DFS, thăm a -> z) và thu các từ tìm được.
+     */
+    private void collect(Node node, StringBuilder sb, ArrayList<String> result) {
+        if (result.size() >= MAX_SUGGEST) return;
+        if (node.isWord) result.add(sb.toString());
+
+        for (int c = 0; c < 26; c++) {
+            if (node.child[c] != null) {
+                sb.append((char) ('a' + c));        // đi xuống con c
+                collect(node.child[c], sb, result);
+                sb.setLength(sb.length() - 1);      // quay lại, bỏ chữ vừa thêm
+            }
+        }
+    }
+
+    /**
+     * Số từ đang lưu.
+     */
+    public int size() {
+        return size;
     }
 }

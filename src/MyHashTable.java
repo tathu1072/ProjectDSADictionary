@@ -1,121 +1,209 @@
-import java.util.ArrayList;
-import java.util.List;
-// Bang bam tu cai dat: xu ly dung do bang noi ket (danh sach lien ket), co rehash.
-// Luu cap (tu, nghia). Khong dung HashMap ben trong.
-public class MyHashTable {
-    // Nut cua chuoi lien ket tai moi ngan
-    private static class Node {
-        String word;
-        String meaning;
-        Node next;
+import java.util.Locale;
 
+/**
+ * Bảng băm (Hash Table) tự cài đặt dùng cho từ điển (từ khóa -> nghĩa).
+ * - Xử lý va chạm bằng phương pháp nối chuỗi (Separate Chaining): mỗi bucket là 1 danh sách liên kết đơn.
+ * - Khi hệ số tải (size / capacity) vượt quá MAX_LOAD (0.75), bảng tự tăng gấp đôi kích thước và băm lại (rehash).
+ *
+ * Luồng thêm từ ở menu khi gặp từ trùng:
+ *   if (!table.contains(word))  table.add(word, meaning);      // từ mới: thêm bình thường
+ *   else {                                                     // từ đã tồn tại: báo cho người dùng
+ *       hỏi "Từ này đã tồn tại, ghi đè nghĩa mới? (yes/no)"
+ *       yes -> table.put(word, meaning);                       // ghi đè, nghĩa cũ bị bỏ
+ *       no  -> không làm gì, giữ nghĩa cũ
+ *   }
+ */
+public class MyHashTable {
+    // Đại diện cho 1 nút (node) trong danh sách liên kết tại mỗi bucket
+    private static class Node {
+        String word;     // Từ khóa (đã được chuẩn hóa chữ thường, bỏ khoảng trắng 2 đầu)
+        String meaning;  // Nghĩa của từ (đã bỏ khoảng trắng 2 đầu)
+        Node next;       // Con trỏ trỏ tới nút tiếp theo trong cùng bucket nếu có va chạm
+
+        // Khởi tạo nút mới với từ, nghĩa và tham chiếu tới nút kế tiếp
         Node(String word, String meaning, Node next) {
             this.word = word;
             this.meaning = meaning;
             this.next = next;
         }
     }
-    private Node[] table;                          // mang cac ngan
-    private int size;                              // so cap (tu, nghia) hien dang co
-    private static final double MAX_LOAD = 0.75;   // vuot nguong nay thi rehash
-    // He so tai = size / capacity: so phan tu trung binh trong moi ngan
-    public MyHashTable() { this(16); }             // constructor mac dinh, goi constructor kia voi 16 ngan
-    public MyHashTable(int capacity) {
-        if (capacity < 1) capacity = 16;           // chan truong hop capacity khong hop le
-        table = new Node[capacity];                // tao mang gom capacity ngan, moi ngan la null
-        size = 0;                                  // luc dau chua co tu nao
-    }
-    public int size() { return size; }             // so cap (tu, nghia) dang luu
-    public int capacity() { return table.length; } // so ngan cua mang
-    public double loadFactor() { return (double) size / table.length; }
-    // Bien chuoi thanh chi so ngan trong [0, table.length)
-    private int hash(String word) {
-        int h = 0;
-        for (int i = 0; i < word.length(); i++) {
-            h = h * 31 + word.charAt(i);           // 31 la so le nguyen to, tron cac chu cai deu
-        }
-        return (h & 0x7fffffff) % table.length;    // & 0x7fffffff de chi so khong bi am khi h tran so
-    }
-    // Cat cap (tu, nghia) vao bang; tu da co thi ghi de nghia, khong them trung
-    public void put(String word, String meaning) {
-        int idx = hash(word);                      // xem tu thuoc ngan so may
-        for (Node n = table[idx]; n != null; n = n.next) {
-            if (n.word.equals(word)) {             // da co thi ghi de nghia
-                n.meaning = meaning;
-                return;                            // khong them node moi, size khong doi
-            }
-        }
-        table[idx] = new Node(word, meaning, table[idx]);   // them len DAU chuoi
-        size++;                                    // chi chay khi them tu moi
-        if ((double) size / table.length > MAX_LOAD) rehash();  // bang day qua thi mo rong
-    }
-    // Tra nghia; khong co thi tra ve null
-    public String get(String word) {
-        int idx = hash(word);                      // tinh ngan chua tu nay
-        for (Node n = table[idx]; n != null; n = n.next) {
-            if (n.word.equals(word)) {             // nhieu tu co the nam cung ngan nen phai so tung node
-                return n.meaning;
-            }
-        }
-        return null;                               // duyet het chuoi ma khong thay
+
+    private static final double MAX_LOAD = 0.75;      // Ngưỡng hệ số tải tối đa trước khi rehash
+    private static final int DEFAULT_CAPACITY = 16;  // Số lượng bucket mặc định ban đầu
+
+    private Node[] buckets;   // Mảng các bucket, mỗi phần tử là đầu (head) của 1 danh sách liên kết
+    private int size;         // Tổng số cặp (word, meaning) hiện đang lưu trong bảng
+    private int rehashCount;  // Đếm số lần bảng đã thực hiện rehash
+
+    // Constructor mặc định: tạo bảng băm với sức chứa 16 bucket
+    public MyHashTable() {
+        this(DEFAULT_CAPACITY);
     }
 
-    public boolean containsKey(String word) {
+    // Constructor có tham số: nếu initialCapacity <= 0 thì quay về mặc định 16
+    public MyHashTable(int initialCapacity) {
+        int cap = initialCapacity > 0 ? initialCapacity : DEFAULT_CAPACITY;
+        this.buckets = new Node[cap];  // Khởi tạo mảng rỗng (mặc định các phần tử là null)
+    }
+
+    // Chuẩn hóa từ đầu vào: cắt khoảng trắng 2 đầu và đưa về chữ thường theo Locale.ROOT
+    // Trả về null nếu đầu vào là null hoặc sau khi trim thành chuỗi rỗng
+    private static String normalizeWord(String word) {
+        if (word == null) return null;
+        String cleaned = word.trim().toLowerCase(Locale.ROOT);
+        return cleaned.isEmpty() ? null : cleaned;
+    }
+    // Chuẩn hóa nghĩa đầu vào: cắt khoảng trắng 2 đầu
+    // Trả về null nếu đầu vào là null hoặc chuỗi rỗng/toàn khoảng trắng
+    private static String normalizeMeaning(String meaning) {
+        if (meaning == null) return null;
+        String cleaned = meaning.trim();
+        return cleaned.isEmpty() ? null : cleaned;
+    }
+
+    // Tính chỉ số bucket trong khoảng [0, capacity - 1] bằng hàm băm tự cài đặt (không dùng String.hashCode())
+    // Phép toán "& 0x7fffffff" xóa bit dấu (bit thứ 31) để đảm bảo kết quả luôn >= 0
+    private int bucketIndex(String word, int capacity) {
+        int h = 0;
+        for (int i = 0; i < word.length(); i++) {
+            h = h * 31 + word.charAt(i);
+        }
+        return (h & 0x7fffffff) % capacity;
+    }
+
+    // Tìm và trả về Node có word trùng khớp tại bucket thứ index; không thấy thì trả về null
+    private Node findNode(int index, String word) {
+        for (Node cur = buckets[index]; cur != null; cur = cur.next) {
+            if (cur.word.equals(word)) return cur;
+        }
+        return null;
+    }
+
+    /** Tra nghĩa; không có trả về null. */
+    public String get(String word) {
+        String key = normalizeWord(word);  // Chuẩn hóa từ trước khi tra cứu
+        if (key == null) return null;      // Từ không hợp lệ -> trả về null
+        // Tìm node theo chỉ số bucket hiện tại; nếu có thì trả về meaning, không có thì null
+        Node found = findNode(bucketIndex(key, buckets.length), key);
+        return found != null ? found.meaning : null;
+    }
+
+    // Kiểm tra xem từ có tồn tại trong bảng băm hay không
+    public boolean contains(String word) {
         return get(word) != null;
     }
-    // Xoa 1 tu; tra ve true neu xoa duoc, false neu tu khong ton tai
+
+    /**
+     * Thêm từ MỚI. Không ghi đè nếu từ đã tồn tại.
+     * Trả về false khi từ đã tồn tại HOẶC dữ liệu không hợp lệ,
+     * nên menu hãy gọi contains(word) trước để biết đó là trường hợp nào.
+     */
+    public boolean add(String word, String meaning) {
+        String key = normalizeWord(word);          // Chuẩn hóa từ
+        String value = normalizeMeaning(meaning);  // Chuẩn hóa nghĩa
+        if (key == null || value == null) return false;  // Dữ liệu rỗng/null thì không thêm
+        int idx = bucketIndex(key, buckets.length);
+        if (findNode(idx, key) != null) return false;  // Từ đã tồn tại -> không ghi đè, trả về false
+        insertAtHead(idx, key, value);  // Chèn từ mới vào đầu danh sách của bucket idx
+        return true;
+    }
+
+    /**
+     * Thêm mới HOẶC ghi đè nghĩa (dùng khi người dùng chọn yes ở menu): nghĩa cũ bị bỏ.
+     * Trả về true nếu đã thêm/ghi đè, false nếu dữ liệu không hợp lệ (để menu báo lỗi đúng).
+     */
+    public boolean put(String word, String meaning) {
+        String key = normalizeWord(word);          // Chuẩn hóa từ
+        String value = normalizeMeaning(meaning);  // Chuẩn hóa nghĩa
+        if (key == null || value == null) return false;  // Bỏ qua nếu dữ liệu không hợp lệ
+        int idx = bucketIndex(key, buckets.length);
+        Node found = findNode(idx, key);
+        if (found != null) {
+            found.meaning = value;  // Đã có từ -> cập nhật lại nghĩa mới và kết thúc
+            return true;
+        }
+        insertAtHead(idx, key, value);  // Chưa có từ -> thêm mới vào đầu danh sách
+        return true;
+    }
+
+    // Chèn node mới vào đầu danh sách liên kết tại bucket idx và kiểm tra ngưỡng rehash
+    private void insertAtHead(int idx, String key, String value) {
+        buckets[idx] = new Node(key, value, buckets[idx]);  // Node mới trỏ next tới head cũ, rồi thành head mới
+        size++;  // Tăng tổng số phần tử đang lưu
+        // Nếu hệ số tải vượt quá 0.75 thì mở rộng bảng và băm lại toàn bộ phần tử
+        if ((double) size / buckets.length > MAX_LOAD) {
+            rehash();
+        }
+    }
+
+    // Xóa từ khỏi bảng băm; trả về true nếu xóa được, false nếu từ không tồn tại hoặc không hợp lệ
     public boolean remove(String word) {
-        int idx = hash(word);
-        Node prev = null;                          // node dung truoc cur (ban dau la null)
-        Node cur = table[idx];                     // node dang xet, bat dau tu dau chuoi
+        String key = normalizeWord(word);
+        if (key == null) return false;
+        int idx = bucketIndex(key, buckets.length);
+        Node prev = null;         // Giữ node đứng ngay trước node hiện tại (cur)
+        Node cur = buckets[idx];  // Bắt đầu duyệt từ đầu danh sách của bucket idx
         while (cur != null) {
-            if (cur.word.equals(word)) {
-                if (prev == null) {
-                    table[idx] = cur.next;         // xoa dau chuoi: ngan tro vao node ke tiep
-                } else {
-                    prev.next = cur.next;          // xoa giua/cuoi: node truoc noi qua node sau
-                }
-                size--;                            // xoa xong thi giam bo dem
+            if (cur.word.equals(key)) {
+                // Nếu cur là node đầu tiên thì cập nhật lại đầu bucket; ngược lại nối prev bỏ qua cur
+                if (prev == null) buckets[idx] = cur.next;
+                else prev.next = cur.next;
+
+                size--;      // Giảm số lượng phần tử sau khi xóa thành công
                 return true;
             }
-            prev = cur;
-            cur = cur.next;
+            prev = cur;      // Tiến prev lên
+            cur = cur.next;  // Tiến cur sang node tiếp theo
         }
-        return false;                              // duyet het chuoi ma khong thay tu
+        return false;  // Không tìm thấy từ cần xóa
     }
-    // Mo rong bang gap doi va bam lai tung phan tu
+
+    // Tạo mảng mới gấp đôi số bucket và chuyển toàn bộ node sang vị trí mới theo sức chứa mới
     private void rehash() {
-        Node[] old = table;
-        table = new Node[old.length * 2];
-        for (int i = 0; i < old.length; i++) {
-            Node n = old[i];
-            while (n != null) {
-                Node next = n.next;                // luu truoc khi doi n.next
-                int idx = hash(n.word);            // luc nay hash dung table.length moi
-                n.next = table[idx];               // chen n len dau chuoi moi
-                table[idx] = n;
-                n = next;                          // di tiep trong chuoi cu
+        Node[] oldBuckets = buckets;                // Lưu lại mảng cũ
+        buckets = new Node[oldBuckets.length * 2];  // Tạo mảng mới có kích thước gấp đôi
+        // Duyệt qua từng bucket ở mảng cũ
+        for (Node head : oldBuckets) {
+            Node cur = head;
+            while (cur != null) {
+                Node next = cur.next;  // Lưu lại node kế tiếp trước khi thay đổi con trỏ cur.next
+// Tính lại chỉ số bucket mới vì sức chứa (capacity) đã thay đổi
+                int newIdx = bucketIndex(cur.word, buckets.length);
+
+                // Chèn node cur vào đầu danh sách liên kết tại bucket mới newIdx
+                cur.next = buckets[newIdx];
+                buckets[newIdx] = cur;
+
+                cur = next;  // Chuyển sang xử lý node tiếp theo của danh sách cũ
             }
         }
+        rehashCount++;  // Ghi nhận đã hoàn thành thêm 1 lần rehash
     }
-    // Tat ca cac tu trong bang (cho SpellSuggester, Benchmark)
-    public List<String> keys() {
-        List<String> result = new ArrayList<>();
-        for (int i = 0; i < table.length; i++) {
-            for (Node n = table[i]; n != null; n = n.next) {
-                result.add(n.word);
+
+    // Trả về mảng chứa tất cả các từ khóa hiện có trong bảng băm
+    public String[] allWords() {
+        String[] result = new String[size];
+        int i = 0;
+        for (Node head : buckets) {
+            for (Node cur = head; cur != null; cur = cur.next) {
+                result[i++] = cur.word;  // Ghi từng word vào mảng kết quả
             }
         }
         return result;
     }
-    // Do dai chuoi dai nhat trong bang (so lieu cho bao cao)
-    public int maxChainLength() {
-        int max = 0;
-        for (int i = 0; i < table.length; i++) {
-            int len = 0;
-            for (Node n = table[i]; n != null; n = n.next) len++;
-            if (len > max) max = len;
-        }
-        return max;
+
+    // Trả về số lượng cặp (word, meaning) hiện đang có
+    public int size() {
+        return size;
+    }
+
+    // Trả về tổng số bucket hiện tại của mảng buckets
+    public int capacity() {
+        return buckets.length;
+    }
+
+    // Trả về số lần bảng băm đã thực hiện rehash
+    public int getRehashCount() {
+        return rehashCount;
     }
 }
