@@ -61,7 +61,7 @@ public class DictionaryLoader {
     }
 
     // Tăng gấp đôi độ dài của cả 2 mảng và giữ nguyên dữ liệu cũ
-    // mở rộng bảng băm (rehash)
+    // Mở rộng sức chứa: tăng gấp đôi 2 mảng words[] và meanings[], giữ nguyên dữ liệu cũ
     private void grow() {
         int newLength = words.length * 2;
 
