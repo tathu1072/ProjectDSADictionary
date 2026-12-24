@@ -4,7 +4,7 @@
 
 - **Tên đề tài:** Đề tài 2. Từ điển Anh – Việt có gợi ý từ (Java, console)
 - **Tên nhóm:** Nhóm 5
-- **Tên lớp:** Lớp 08 (DASA230179)
+- **Tên lớp:** Lớp 01 (DASA230179)
 
 ### Danh sách thành viên
 

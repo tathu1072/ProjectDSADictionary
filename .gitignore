@@ -32,3 +32,8 @@ bin/
 out/
 
 .idea/
+
+.idea/
+*.iml
+out/
+~$*
